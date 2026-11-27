@@ -87,7 +87,7 @@ function drawActor(img, name, cx, by, o = {}) {
 const Input = {
   left: false, right: false, up: false, down: false, a: false, b: false,
   aP: false, bP: false, startP: false, upP: false, downP: false, leftP: false, rightP: false,
-  _prev: {}, keys: {}, hits: {}, touch: {}, taps: [], touchActive: false,
+  _prev: {}, keys: {}, hits: {}, touch: {}, pad: {}, gp: {}, taps: [], touchActive: false, padActive: false, onPad: null,
 };
 const KEYMAP = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
@@ -130,7 +130,7 @@ function updateTouches(list) {
 function onTouch(e) {
   e.preventDefault();
   Sound.init();
-  Input.touchActive = true;
+  Input.touchActive = true; Input.padActive = false;
   updateTouches(e.touches);
   if (e.type === 'touchstart') {
     for (const p of e.changedTouches) Input.taps.push({ x: p.clientX, y: p.clientY });
@@ -139,10 +139,42 @@ function onTouch(e) {
 ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev => canvas.addEventListener(ev, onTouch, { passive: false }));
 canvas.addEventListener('mousedown', e => { Sound.init(); Input.taps.push({ x: e.clientX, y: e.clientY }); });
 
+// ---------------- Controle (gamepad) ----------------
+// 1) Android: o MainActivity lê os botões nativamente e chama window.padKey(nome, apertado).
+// 2) Navegador / WebView: Gamepad API (mapeamento padrão).
+function markPad() {
+  if (!Input.padActive) { Input.padActive = true; Input.touchActive = false; Input.onPad && Input.onPad(); }
+}
+window.padKey = (name, down) => {
+  Input.pad[name] = !!down;
+  if (down) { Input.hits[name] = true; markPad(); Sound.init(); }
+};
+window.addEventListener('gamepadconnected', () => markPad());
+function pollGamepads() {
+  const gp = {};
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const pad of pads) {
+    if (!pad || !pad.connected) continue;
+    const b = i => pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5);
+    const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+    // Layout estilo Nintendo/Xbox: botões de baixo e da direita pulam; esquerda/cima/L/R = chicote (e correr)
+    if (b(0) || b(1)) gp.a = true;
+    if (b(2) || b(3) || b(4) || b(5) || b(6) || b(7)) gp.b = true;
+    if (b(9) || b(8)) gp.start = true;
+    if (b(14) || ax < -0.45) gp.left = true;
+    if (b(15) || ax > 0.45) gp.right = true;
+    if (b(12) || ay < -0.6) gp.up = true;
+    if (b(13) || ay > 0.6) gp.down = true;
+  }
+  for (const k in gp) if (gp[k] && !Input.gp[k]) { markPad(); Sound.init(); }
+  Input.gp = gp;
+}
+
 function pollInput() {
-  const k = Input.keys, t = Input.touch, p = Input._prev, hit = Input.hits;
-  for (const n of ['left', 'right', 'up', 'down', 'a', 'b']) Input[n] = !!(k[n] || t[n] || hit[n]);
-  const start = !!(k.start || hit.start);
+  pollGamepads();
+  const k = Input.keys, t = Input.touch, p = Input._prev, hit = Input.hits, pd = Input.pad, gp = Input.gp;
+  for (const n of ['left', 'right', 'up', 'down', 'a', 'b']) Input[n] = !!(k[n] || t[n] || hit[n] || pd[n] || gp[n]);
+  const start = !!(k.start || hit.start || pd.start || gp.start);
   Input.aP = (Input.a && !p.a) || !!hit.a; Input.bP = (Input.b && !p.b) || !!hit.b; Input.startP = (start && !p.start) || !!hit.start;
   Input.upP = (Input.up && !p.up) || !!hit.up; Input.downP = (Input.down && !p.down) || !!hit.down;
   Input.leftP = (Input.left && !p.left) || !!hit.left; Input.rightP = (Input.right && !p.right) || !!hit.right;

@@ -15,6 +15,7 @@ const Game = {
       if (document.hidden) { if (this.state === 'play') this.pause(); Sound.suspend(); } else Sound.resume();
     });
     window.onAndroidBack = () => this.back();
+    Input.onPad = () => { this.toastMsg = 'CONTROLE CONECTADO'; this.toastT = 2.5; Sound.sfx.select(); };
     requestAnimationFrame(loop);
   },
   persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); } catch (e) { } },
@@ -86,6 +87,7 @@ const Game = {
   // ---------- Atualização ----------
   update(dt) {
     this.st += dt; G.time += dt;
+    if (this.toastT > 0) this.toastT -= dt;
     if (this.trans) {
       const tr = this.trans; tr.t += dt;
       if (tr.phase === 'close' && tr.t >= 0.55) { tr.phase = 'hold'; tr.t = 0; tr.cb(); }
@@ -280,6 +282,13 @@ const Game = {
     }
     if (s === 'play' || s === 'pause' || s === 'map') this.drawTouchControls();
     this.drawTransition();
+    if (this.toastT > 0) {
+      ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+      ctx.globalAlpha = Math.min(1, this.toastT * 2);
+      ctx.fillStyle = 'rgba(20,12,6,0.8)'; ctx.fillRect(VIEW_W / 2 - 80, VIEW_H - 48, 160, 20);
+      uiText('🎮 ' + this.toastMsg, VIEW_W / 2, VIEW_H - 38, 10, '#7fffd0');
+      ctx.globalAlpha = 1;
+    }
   },
   drawWorld() {
     const lv = G.lv;
@@ -334,7 +343,7 @@ const Game = {
     }
   },
   drawTouchControls() {
-    if (!Input.touchActive && !('ontouchstart' in window)) return;
+    if (Input.padActive || (!Input.touchActive && !('ontouchstart' in window))) return;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     const B = touchButtons();
     const btn = (b, on, label, icon) => {

@@ -5,6 +5,9 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -113,6 +116,87 @@ public class MainActivity extends Activity {
         if (web != null) web.destroy();
         super.onDestroy();
     }
+
+    // ---------------- Controle (8BitDo, Xbox, PS etc.) ----------------
+    // Botões são lidos aqui e enviados ao jogo via window.padKey(nome, apertado).
+
+    private static String mapKey(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_BUTTON_A:   // botão de baixo
+            case KeyEvent.KEYCODE_BUTTON_B:   // botão da direita
+                return "a";                   // pular
+            case KeyEvent.KEYCODE_BUTTON_X:   // botão da esquerda
+            case KeyEvent.KEYCODE_BUTTON_Y:   // botão de cima
+            case KeyEvent.KEYCODE_BUTTON_L1:
+            case KeyEvent.KEYCODE_BUTTON_R1:
+            case KeyEvent.KEYCODE_BUTTON_L2:
+            case KeyEvent.KEYCODE_BUTTON_R2:
+                return "b";                   // chicote / correr
+            case KeyEvent.KEYCODE_BUTTON_START:
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+            case KeyEvent.KEYCODE_MENU:
+                return "start";
+            case KeyEvent.KEYCODE_DPAD_LEFT:  return "left";
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return "right";
+            case KeyEvent.KEYCODE_DPAD_UP:    return "up";
+            case KeyEvent.KEYCODE_DPAD_DOWN:  return "down";
+            case KeyEvent.KEYCODE_DPAD_CENTER: return "a";
+            default: return null;
+        }
+    }
+
+    private static boolean fromController(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+    }
+
+    private void sendPad(String name, boolean down) {
+        if (web != null) web.evaluateJavascript("window.padKey&&padKey('" + name + "'," + down + ")", null);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        String name = mapKey(e.getKeyCode());
+        if (name != null && (fromController(e.getSource()) || KeyEvent.isGamepadButton(e.getKeyCode()))) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0) sendPad(name, true);
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                sendPad(name, false);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    // Direcional analógico e "hat" (d-pad reportado como eixo)
+    private final boolean[] axisState = new boolean[4]; // esquerda, direita, cima, baixo
+    private static final String[] AXIS_NAMES = {"left", "right", "up", "down"};
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                && e.getAction() == MotionEvent.ACTION_MOVE) {
+            float x = e.getAxisValue(MotionEvent.AXIS_X), y = e.getAxisValue(MotionEvent.AXIS_Y);
+            float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            boolean[] now = {
+                    hx < -0.5f || x < -0.45f,
+                    hx > 0.5f || x > 0.45f,
+                    hy < -0.5f || y < -0.6f,
+                    hy > 0.5f || y > 0.6f,
+            };
+            for (int i = 0; i < 4; i++) {
+                if (now[i] != axisState[i]) { axisState[i] = now[i]; sendPad(AXIS_NAMES[i], now[i]); }
+            }
+            float lt = Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS));
+            boolean trig = lt > 0.5f || rt > 0.5f;
+            if (trig != triggerState) { triggerState = trig; sendPad("b", trig); }
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
+    }
+    private boolean triggerState = false;
 
     private class Bridge {
         @JavascriptInterface
