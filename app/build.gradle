@@ -1,0 +1,34 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.jornadamaya.game'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.jornadamaya.game'
+        minSdk 29          // Android 10
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Assina o release com a chave de debug para que o APK seja instalável direto.
+            // Para publicar na Play Store, troque por uma chave própria.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress += ['png', 'jpg', 'js', 'html']
+    }
+}
